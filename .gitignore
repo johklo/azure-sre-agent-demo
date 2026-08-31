@@ -1,0 +1,5 @@
+.demo-state.json
+.sre-agent-templates/
+.agent-config/
+node_modules/
+*.log

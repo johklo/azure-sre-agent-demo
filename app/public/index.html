@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Contoso 주문 API · 라이브 상태</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #141a2e;
+    --line: #232b45;
+    --text: #e8ecf7;
+    --muted: #8b96b4;
+    --ok: #2ee6a8;
+    --warn: #ffc93c;
+    --bad: #ff5c72;
+    --accent: #4aa8ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+    padding: 28px 36px;
+  }
+  header { display: flex; align-items: baseline; gap: 16px; margin-bottom: 22px; }
+  h1 { font-size: 26px; margin: 0; letter-spacing: -0.5px; }
+  .sub { color: var(--muted); font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 20px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 18px 20px;
+  }
+  .card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+  .card .value { font-size: 34px; font-weight: 700; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .card .foot { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .bar { height: 8px; background: #1c2340; border-radius: 4px; overflow: hidden; margin-top: 10px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel);
+          border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 11px 16px; font-size: 14px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+  tr:last-child td { border-bottom: none; }
+  .banner {
+    display: none; background: rgba(255,92,114,.12); border: 1px solid var(--bad);
+    color: var(--bad); padding: 12px 18px; border-radius: 10px; margin-bottom: 18px; font-weight: 600;
+  }
+  .pulse { display:inline-block; width:9px; height:9px; border-radius:50%; background: var(--ok);
+           margin-right:7px; animation: p 1.6s infinite; }
+  @keyframes p { 0%,100% { opacity:1 } 50% { opacity:.25 } }
+  code { background:#1c2340; padding:2px 6px; border-radius:5px; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Contoso 주문 API</h1>
+  <span class="sub"><span class="pulse"></span>Azure Container Apps · Korea Central</span>
+</header>
+
+<div id="banner" class="banner"></div>
+
+<div class="grid">
+  <div class="card">
+    <div class="label">가용성 (최근 60초)</div>
+    <div class="value" id="avail">–</div>
+    <div class="foot" id="availFoot">측정 중</div>
+  </div>
+  <div class="card">
+    <div class="label">응답 시간 p50</div>
+    <div class="value" id="lat">–</div>
+    <div class="foot">클라이언트 측정</div>
+  </div>
+  <div class="card">
+    <div class="label">메모리 RSS</div>
+    <div class="value" id="mem">–</div>
+    <div class="bar"><i id="membar" style="width:0%"></i></div>
+  </div>
+  <div class="card">
+    <div class="label">활성 리비전</div>
+    <div class="value" id="rev" style="font-size:18px; word-break:break-all;">–</div>
+    <div class="foot" id="revFoot">–</div>
+  </div>
+</div>
+
+<table>
+  <thead><tr><th>주문번호</th><th>고객</th><th>상품</th><th>금액</th><th>일시</th></tr></thead>
+  <tbody id="rows"><tr><td colspan="5" style="color:var(--muted)">불러오는 중…</td></tr></tbody>
+</table>
+
+<script>
+const win = [];
+function pushSample(ok, ms) {
+  win.push({ t: Date.now(), ok, ms });
+  while (win.length && Date.now() - win[0].t > 60000) win.shift();
+}
+
+async function tick() {
+  // status
+  try {
+    const t0 = performance.now();
+    const r = await fetch('/api/status', { cache: 'no-store' });
+    const ms = performance.now() - t0;
+    const s = await r.json();
+    pushSample(r.ok, ms);
+
+    document.getElementById('mem').textContent = s.rssMb + ' MB';
+    const pct = Math.min(100, Math.round((s.rssMb / 512) * 100));
+    const bar = document.getElementById('membar');
+    bar.style.width = pct + '%';
+    bar.style.background = pct > 80 ? 'var(--bad)' : pct > 55 ? 'var(--warn)' : 'var(--accent)';
+
+    document.getElementById('rev').textContent = s.revision;
+    document.getElementById('revFoot').textContent =
+      s.version + ' · uptime ' + s.uptimeSec + 's · ' + s.replica;
+
+    const b = document.getElementById('banner');
+    const notes = [];
+    if (s.chaos.errorRate > 0) notes.push('오류 주입 ' + s.chaos.errorRate + '%');
+    if (s.chaos.leaking) notes.push('메모리 누수 진행 중');
+    if (s.chaos.latencyMs > 0) notes.push('지연 주입 ' + s.chaos.latencyMs + 'ms');
+    if (notes.length) { b.style.display = 'block'; b.textContent = '장애 주입 활성: ' + notes.join(' · '); }
+    else b.style.display = 'none';
+  } catch (e) {
+    pushSample(false, 0);
+  }
+
+  // availability + latency
+  if (win.length) {
+    const okCount = win.filter(w => w.ok).length;
+    const a = (okCount / win.length) * 100;
+    const el = document.getElementById('avail');
+    el.textContent = a.toFixed(1) + '%';
+    el.className = 'value ' + (a >= 99 ? 'ok' : a >= 90 ? 'warn' : 'bad');
+    document.getElementById('availFoot').textContent =
+      win.length + '회 요청 · 실패 ' + (win.length - okCount) + '회';
+    const sorted = win.map(w => w.ms).sort((x, y) => x - y);
+    document.getElementById('lat').textContent =
+      Math.round(sorted[Math.floor(sorted.length / 2)]) + ' ms';
+  }
+
+  // orders
+  try {
+    const r = await fetch('/api/orders', { cache: 'no-store' });
+    const body = await r.json();
+    const tb = document.getElementById('rows');
+    if (!r.ok) {
+      tb.innerHTML = '<tr><td colspan="5" class="bad">' +
+        (body.code || r.status) + ' · ' + (body.detail || '요청 실패') + '</td></tr>';
+      return;
+    }
+    tb.innerHTML = body.orders.map(o =>
+      '<tr><td>#' + o.id + '</td><td>' + o.customer + '</td><td>' + o.item +
+      '</td><td>' + Number(o.amount).toLocaleString('ko-KR') + '원</td><td>' +
+      new Date(o.created_at).toLocaleString('ko-KR') + '</td></tr>').join('');
+  } catch (e) { /* keep last render */ }
+}
+
+tick();
+setInterval(tick, 2000);
+</script>
+</body>
+</html>

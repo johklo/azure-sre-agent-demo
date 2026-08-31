@@ -1,0 +1,15 @@
+{
+  "name": "contoso-order-api",
+  "version": "1.0.0",
+  "description": "Azure SRE Agent demo workload - Contoso Order API",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "applicationinsights": "^3.4.0",
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
+  }
+}
